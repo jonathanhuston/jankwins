@@ -94,7 +94,8 @@ window for its 0.3 s, as it does in the Quil version.
 ### draw.jank
 
 One function draws a whole state with cairo: board, discs with a light gradient and soft
-edge, the falling piece, a faint preview disc above the hovered column, a ring or glow on the
+edge, the falling piece, a faint preview disc in the square where a piece dropped in the hovered
+column would land, a ring or glow on the
 winning four, and the status line ("Your turn", "Thinking…", "Red wins! Click to play again").
 The starting look is the test render from the feasibility check, plus that polish; colours and
 sizes are constants at the top of the file, to be tuned once it is on screen.
