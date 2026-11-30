@@ -12,6 +12,11 @@
       (= n 200) (throw (ex-info "piece never landed" {:state s}))
       :else (recur (ui/tick s 0.05) (inc n)))))
 
+(defn wait
+  "Tick for the given number of seconds."
+  [state seconds]
+  (reduce (fn [s _] (ui/tick s 0.05)) state (range (int (+ 0.5 (/ seconds 0.05))))))
+
 (defn pieces [state]
   (count (remove nil? (:board state))))
 
@@ -48,6 +53,7 @@
     (is (= 1 (pieces s2)))
     (is (= :o (:player (:falling s3))))
     (is (not (:thinking? s3)))
+    (is (= s3 (ui/click s3 50 10)) "a click queued during the search is dropped")
     (is (= 2 (pieces s4)))
     (is (= :x (:player s4)))
     (is (ui/can-move? s4))))
@@ -77,10 +83,21 @@
     (is (some? (:falling s)))
     (is (< (:y (:falling s)) 0.0))))
 
-(deftest landing-never-overshoots
+(deftest fall-never-passes-landing-height
   (init-game!)
-  (let [s (settle (ui/click (ui/initial-state) 350 10))]
-    (is (= 1 (pieces s)))))
+  (loop [s (ui/click (ui/initial-state) 350 10)
+         n 0]
+    (when-let [piece (:falling s)]
+      (is (< (:y piece) (ui/row-y (:row piece))))
+      (when (< n 200)
+        (recur (ui/tick s 0.016) (inc n)))))
+  (is (= 1 (pieces (settle (ui/click (ui/initial-state) 350 10))))))
+
+(deftest piece-stacks-on-a-column
+  (init-game!)
+  (let [s (ui/click (with-board (ui/initial-state) {:o [38]}) 350 10)]
+    (is (= 4 (:row (:falling s))))
+    (is (= :x (nth (:board (settle s)) 31)))))
 
 (deftest human-win-ends-game
   (init-game!)
@@ -90,10 +107,56 @@
               settle)]
     (is (= :x (:winner s)))
     (is (= #{35 36 37 38} (:win-squares s)))
-    (is (= s (ui/tick s 0.016)))
-    (is (= s (ui/tick (ui/tick s 0.016) 0.016)))
     (is (= "Red wins! Click to play again." (ui/status-text s)))
-    (is (= (ui/initial-state) (ui/click s 350 640)))))
+    (let [later (wait s 2.0)]
+      (is (= (:board s) (:board later)) "the computer does not move after a win")
+      (is (nil? (:falling later)))
+      (is (not (:thinking? later)))
+      (is (= later (ui/tick later 0.016)) "a finished game settles to a fixed state")
+      (is (= (ui/initial-state) (ui/click later 350 640))))))
+
+(deftest restart-waits-for-a-beat
+  (init-game!)
+  (let [s (-> (ui/initial-state)
+              (with-board {:x [35 36 37] :o [28 29 30]})
+              (ui/click 350 10)
+              settle)]
+    (is (= s (ui/click s 350 10)) "a click as the last piece lands does not wipe the result")
+    (is (= :x (:winner (ui/click (wait s 0.3) 350 10))))
+    (is (nil? (:winner (ui/click (wait s (+ ui/RESTART-DELAY 0.1)) 350 10))))
+    (is (= 0 (pieces (ui/click (wait s (+ ui/RESTART-DELAY 0.1)) 350 10))))))
+
+(deftest preview-returns-with-the-turn
+  (init-game!)
+  (let [hovering (ui/hover (ui/initial-state) 350 300)
+        clicked (ui/click hovering 350 300)
+        my-turn-again (-> clicked settle (ui/tick 0.016) (ui/tick 0.016) settle)]
+    (is (= 3 (:hover hovering)))
+    (is (nil? (:hover clicked)) "no preview while the piece falls")
+    (is (ui/can-move? my-turn-again))
+    (is (= 3 (:hover my-turn-again)) "the preview comes back without moving the mouse")))
+
+(deftest preview-stays-off-after-the-pointer-leaves
+  (init-game!)
+  (let [s (-> (ui/initial-state)
+              (ui/hover 350 300)
+              (ui/click 350 300)
+              (ui/hover -1 -1)
+              settle (ui/tick 0.016) (ui/tick 0.016) settle)]
+    (is (ui/can-move? s))
+    (is (nil? (:hover s)))))
+
+(deftest preview-survives-a-restart
+  (init-game!)
+  (let [s (-> (ui/initial-state)
+              (with-board {:x [35 36 37] :o [28 29 30]})
+              (ui/click 350 10)
+              settle
+              (ui/hover 250 300)
+              (wait 1.0)
+              (ui/click 250 300))]
+    (is (= 0 (pieces s)))
+    (is (= 2 (:hover s)))))
 
 (deftest last-piece-tie
   (init-game!)

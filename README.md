@@ -7,7 +7,7 @@ the computer in a window drawn with cairo and shown by SDL3.
 
 It is a port of [connect4](https://github.com/jonathanhuston/connect4), which is written in
 Clojure. The rules and the minimax search with alpha-beta pruning are that project's code,
-unchanged; the window is new.
+with one function added to report the winning four; the window is new.
 
 ## Requirements
 
@@ -28,8 +28,8 @@ Written against jank 0.1-alpha. The Makefile expects Homebrew under `/opt/homebr
 ## Playing
 
 You are red and move first. Click a column to drop a piece; the faint disc shows where it
-will land. The computer plays cyan, searching three moves deep. When the game ends, click
-anywhere to play again. Escape or closing the window quits.
+will land. The computer plays cyan, searching three moves deep. When the game ends, the
+winning four are ringed; click anywhere to play again. Escape or closing the window quits.
 
 ## Layout
 

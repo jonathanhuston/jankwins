@@ -88,7 +88,9 @@ any. Functions take a state and return a new one:
   next tick runs the search and starts the computer's piece falling
 - layout helpers that turn a mouse x into a column
 
-Clicks are ignored while a piece is falling or the computer is thinking. The search blocks the
+Clicks are ignored while a piece is falling or the computer is thinking, and for the first
+0.6 s after a game ends, so a click aimed at the board as the last piece lands cannot wipe
+the result before it is seen. The search blocks the
 window for its 0.3 s, as it does in the Quil version.
 
 ### draw.jank
@@ -135,5 +137,5 @@ click restarts. Drawing and the window are checked by running the game.
   sharpness.
 - Plain `jank` plus a Makefile instead of lein-jank.
 - Game logic copied into this project rather than shared with `connect4`.
-- `jankwins` is not yet its own git repository (it sits inside the home-directory one);
-  nothing is committed until Jonathan says how he wants that handled.
+- Resolved 2026-11-30: Jonathan asked for `jankwins` to be its own git repository, with
+  `origin` at github.com/jonathanhuston/jankwins.

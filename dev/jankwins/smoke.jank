@@ -15,6 +15,20 @@
     (cpp/SDL_PushEvent (cpp/& event))
     nil))
 
+(defn push-motion! [x y]
+  (let [event (cpp/SDL_Event.)]
+    (cpp/= (cpp/.-type event) cpp/SDL_EVENT_MOUSE_MOTION)
+    (cpp/= (cpp/.-x (cpp/.-motion event)) (cpp/float x))
+    (cpp/= (cpp/.-y (cpp/.-motion event)) (cpp/float y))
+    (cpp/SDL_PushEvent (cpp/& event))
+    nil))
+
+(defn push-leave! []
+  (let [event (cpp/SDL_Event.)]
+    (cpp/= (cpp/.-type event) cpp/SDL_EVENT_WINDOW_MOUSE_LEAVE)
+    (cpp/SDL_PushEvent (cpp/& event))
+    nil))
+
 (defn push-escape! []
   (let [event (cpp/SDL_Event.)]
     (cpp/= (cpp/.-type event) cpp/SDL_EVENT_KEY_DOWN)
@@ -36,6 +50,10 @@
                           :on-start #(push-click! 350.0 10.0)
                           :snapshot "target/smoke.bmp"
                           :stop? #(and (= 2 (pieces %)) (nil? (:falling %)))})
+        hovered (main/run {:max-frames 1
+                           :on-start #(push-motion! 250.0 300.0)})
+        left (main/run {:max-frames 1
+                        :on-start #(do (push-motion! 250.0 300.0) (push-leave!))})
         escaped (main/run {:max-frames 3000
                            :on-start push-escape!})
         results [(check! "idle window runs its 60 frames with an empty board"
@@ -46,6 +64,11 @@
                          (and (= 2 (pieces (:state played)))
                               (= :x (:player (:state played)))
                               (< (:frames played) 3000)))
+                 (check! "moving the pointer over column 2 previews it"
+                         (= 2 (:hover (:state hovered))))
+                 (check! "the preview goes when the pointer leaves the window"
+                         (and (nil? (:hover (:state left)))
+                              (= [-1 -1] (:pointer (:state left)))))
                  (check! "Escape closes the window at once"
                          (< (:frames escaped) 10))]]
     (println "pixel size" (:pixel-size idle))

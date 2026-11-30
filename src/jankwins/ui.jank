@@ -18,6 +18,10 @@
 (def MAX-DT 0.05)    ; seconds; longer frames are treated as this long
 (def START-Y -50.0)  ; disc centre, just above the window
 
+;; A finished game ignores clicks for this long, so a click aimed at the board
+;; as the last piece lands does not wipe the result before it has been seen.
+(def RESTART-DELAY 0.6) ; seconds
+
 (defn initial-state []
   {:board game/init-board
    :player game/FIRST-PLAYER
@@ -25,8 +29,10 @@
    :falling nil
    :thinking? false
    :hover nil
+   :pointer nil
    :winner nil
-   :win-squares nil})
+   :win-squares nil
+   :over-time 0.0})
 
 (defn column-at
   "The column under a point, or nil when the point is off the board."
@@ -51,6 +57,13 @@
        (nil? (:falling state))
        (nil? (:winner state))))
 
+(defn- refresh-hover
+  "Set :hover from where the pointer was last seen."
+  [state]
+  (let [[x y] (:pointer state)]
+    (assoc state :hover (when (and x (can-move? state))
+                          (column-at x y)))))
+
 (defn- start-fall [state col]
   (assoc state
          :hover nil
@@ -62,14 +75,18 @@
 
 (defn click [state x y]
   (if (:winner state)
-    (initial-state)
+    (if (>= (:over-time state) RESTART-DELAY)
+      (refresh-hover (assoc (initial-state) :pointer (:pointer state)))
+      state)
     (let [col (column-at x y)]
       (if (and (can-move? state) col (landing-row (:board state) col))
         (start-fall state col)
         state))))
 
-(defn hover [state x y]
-  (assoc state :hover (when (can-move? state) (column-at x y))))
+(defn hover
+  "The pointer moved to x, y. Off-board coordinates mean it left."
+  [state x y]
+  (refresh-hover (assoc state :pointer [x y])))
 
 (defn- land [state]
   (let [{:keys [col player]} (:falling state)
@@ -79,7 +96,8 @@
     (cond
       (= over :tie) (assoc state :winner :tie)
       over (assoc state :winner over :win-squares (game/winning-squares board over))
-      :else (assoc state :player (game/next-player player)))))
+      ;; the pointer may still be resting on a column from the last turn
+      :else (refresh-hover (assoc state :player (game/next-player player))))))
 
 (defn- fall [state dt]
   (let [piece (:falling state)
@@ -94,7 +112,8 @@
   [state dt]
   (cond
     (:falling state) (fall state (max 0.0 (min dt MAX-DT)))
-    (:winner state) state
+    (:winner state) (assoc state :over-time (min RESTART-DELAY
+                                                 (+ (:over-time state) (max 0.0 dt))))
     (= (:player state) (:human state)) state
     ;; the search blocks, so one frame shows "Thinking…" before it starts
     (:thinking? state) (-> state
