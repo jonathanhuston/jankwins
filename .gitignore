@@ -1,0 +1,6 @@
+/target/
+.DS_Store
+.clj-kondo/.cache/
+.lsp/
+.jank-repl-history
+*.png
