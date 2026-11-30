@@ -1,8 +1,9 @@
 (ns jankwins.test-runner
   (:require [clojure.test :as t]
-            [jankwins.game-test]))
+            [jankwins.game-test]
+            [jankwins.ui-test]))
 
 (defn -main [& args]
-  (let [{:keys [fail error]} (t/run-tests 'jankwins.game-test)]
+  (let [{:keys [fail error]} (t/run-tests 'jankwins.game-test 'jankwins.ui-test)]
     (when (pos? (+ fail error))
       (cpp/exit 1))))

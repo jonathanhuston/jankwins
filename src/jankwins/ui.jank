@@ -1,0 +1,111 @@
+(ns jankwins.ui
+  "The game as the window sees it: a state map and the functions that change
+  it. Nothing here touches SDL or cairo."
+  (:require [jankwins.game :as game]))
+
+;; Layout, in points
+(def COLS 7)
+(def ROWS 6)
+(def CELL 100)
+(def BOARD-W (* COLS CELL))
+(def BOARD-H (* ROWS CELL))
+(def STATUS-H 70)
+(def WIN-W BOARD-W)
+(def WIN-H (+ BOARD-H STATUS-H))
+
+;; Falling pieces
+(def GRAVITY 4000.0) ; points per second squared
+(def MAX-DT 0.05)    ; seconds; longer frames are treated as this long
+(def START-Y -50.0)  ; disc centre, just above the window
+
+(defn initial-state []
+  {:board game/init-board
+   :player game/FIRST-PLAYER
+   :human :x
+   :falling nil
+   :thinking? false
+   :hover nil
+   :winner nil
+   :win-squares nil})
+
+(defn column-at
+  "The column under a point, or nil when the point is off the board."
+  [x y]
+  (when (and (>= x 0) (< x BOARD-W) (>= y 0) (< y BOARD-H))
+    (int (/ x CELL))))
+
+(defn landing-row
+  "The row a piece dropped in col would come to rest in, or nil when col is full."
+  [board col]
+  (last (filter #(nil? (nth board (+ col (* % COLS)))) (range ROWS))))
+
+(defn row-y
+  "The y of a disc centre resting in row."
+  [row]
+  (+ (* row CELL) (/ CELL 2)))
+
+(defn can-move?
+  "Is the game waiting for the human?"
+  [state]
+  (and (= (:player state) (:human state))
+       (nil? (:falling state))
+       (nil? (:winner state))))
+
+(defn- start-fall [state col]
+  (assoc state
+         :hover nil
+         :falling {:col col
+                   :row (landing-row (:board state) col)
+                   :player (:player state)
+                   :y START-Y
+                   :vy 0.0}))
+
+(defn click [state x y]
+  (if (:winner state)
+    (initial-state)
+    (let [col (column-at x y)]
+      (if (and (can-move? state) col (landing-row (:board state) col))
+        (start-fall state col)
+        state))))
+
+(defn hover [state x y]
+  (assoc state :hover (when (can-move? state) (column-at x y))))
+
+(defn- land [state]
+  (let [{:keys [col player]} (:falling state)
+        board (game/drop-piece (:board state) col player)
+        over (game/game-over? board)
+        state (assoc state :board board :falling nil)]
+    (cond
+      (= over :tie) (assoc state :winner :tie)
+      over (assoc state :winner over :win-squares (game/winning-squares board over))
+      :else (assoc state :player (game/next-player player)))))
+
+(defn- fall [state dt]
+  (let [piece (:falling state)
+        vy (+ (:vy piece) (* GRAVITY dt))
+        y (+ (:y piece) (* vy dt))]
+    (if (>= y (row-y (:row piece)))
+      (land state)
+      (assoc state :falling (assoc piece :y y :vy vy)))))
+
+(defn tick
+  "Advance the game by dt seconds."
+  [state dt]
+  (cond
+    (:falling state) (fall state (max 0.0 (min dt MAX-DT)))
+    (:winner state) state
+    (= (:player state) (:human state)) state
+    ;; the search blocks, so one frame shows "Thinking…" before it starts
+    (:thinking? state) (-> state
+                           (assoc :thinking? false)
+                           (start-fall (game/best-move (:board state) (:player state))))
+    :else (assoc state :thinking? true)))
+
+(defn status-text [state]
+  (cond
+    (= (:winner state) :x) "Red wins! Click to play again."
+    (= (:winner state) :o) "Cyan wins! Click to play again."
+    (= (:winner state) :tie) "It's a tie! Click to play again."
+    (can-move? state) "Your turn: click a column"
+    :else "Thinking…"))

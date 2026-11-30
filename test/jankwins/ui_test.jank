@@ -1,0 +1,111 @@
+(ns jankwins.ui-test
+  (:require [clojure.test :refer [deftest is]]
+            [jankwins.ui :as ui]
+            [jankwins.test-helpers :refer [board-with tie-board init-game!]]))
+
+(defn settle
+  "Tick until nothing is falling."
+  [state]
+  (loop [s state n 0]
+    (cond
+      (nil? (:falling s)) s
+      (= n 200) (throw (ex-info "piece never landed" {:state s}))
+      :else (recur (ui/tick s 0.05) (inc n)))))
+
+(defn pieces [state]
+  (count (remove nil? (:board state))))
+
+(defn with-board [state spec]
+  (assoc state :board (board-with spec)))
+
+(deftest columns
+  (is (= 0 (ui/column-at 0 0)))
+  (is (= 6 (ui/column-at 699.9 599.9)))
+  (is (nil? (ui/column-at 700 10)))
+  (is (nil? (ui/column-at -1 10)))
+  (is (nil? (ui/column-at 10 600)))
+  (is (nil? (ui/column-at 10 -1))))
+
+(deftest click-starts-fall
+  (let [s (ui/click (ui/initial-state) 350 10)]
+    (is (= {:col 3 :row 5 :player :x :y -50.0 :vy 0.0} (:falling s)))
+    (is (= 0 (pieces s)))))
+
+(deftest piece-lands
+  (init-game!)
+  (let [s (settle (ui/click (ui/initial-state) 350 10))]
+    (is (= :x (nth (:board s) 38)))
+    (is (nil? (:falling s)))
+    (is (= :o (:player s)))))
+
+(deftest computer-replies
+  (init-game!)
+  (let [s1 (settle (ui/click (ui/initial-state) 350 10))
+        s2 (ui/tick s1 0.016)
+        s3 (ui/tick s2 0.016)
+        s4 (settle s3)]
+    (is (:thinking? s2))
+    (is (= 1 (pieces s2)))
+    (is (= :o (:player (:falling s3))))
+    (is (not (:thinking? s3)))
+    (is (= 2 (pieces s4)))
+    (is (= :x (:player s4)))
+    (is (ui/can-move? s4))))
+
+(deftest full-column-click-ignored
+  (let [s (with-board (ui/initial-state) {:x [3 17 31] :o [10 24 38]})]
+    (is (= s (ui/click s 350 10)))))
+
+(deftest clicks-ignored-when-busy
+  (init-game!)
+  (let [falling (ui/click (ui/initial-state) 350 10)
+        thinking (ui/tick (settle falling) 0.016)]
+    (is (= falling (ui/click falling 50 10)))
+    (is (= thinking (ui/click thinking 50 10)))
+    (is (nil? (:hover (ui/hover thinking 50 10))))))
+
+(deftest outside-board-ignored
+  (let [s (ui/initial-state)]
+    (is (= s (ui/click s 350 620)))
+    (is (= s (ui/click s 700 10)))
+    (is (= s (ui/click s -5 10)))
+    (is (= 2 (:hover (ui/hover s 250 300))))
+    (is (nil? (:hover (ui/hover (ui/hover s 250 300) 250 620))))))
+
+(deftest huge-dt-does-not-teleport
+  (let [s (ui/tick (ui/click (ui/initial-state) 350 10) 10.0)]
+    (is (some? (:falling s)))
+    (is (< (:y (:falling s)) 0.0))))
+
+(deftest landing-never-overshoots
+  (init-game!)
+  (let [s (settle (ui/click (ui/initial-state) 350 10))]
+    (is (= 1 (pieces s)))))
+
+(deftest human-win-ends-game
+  (init-game!)
+  (let [s (-> (ui/initial-state)
+              (with-board {:x [35 36 37] :o [28 29 30]})
+              (ui/click 350 10)
+              settle)]
+    (is (= :x (:winner s)))
+    (is (= #{35 36 37 38} (:win-squares s)))
+    (is (= s (ui/tick s 0.016)))
+    (is (= s (ui/tick (ui/tick s 0.016) 0.016)))
+    (is (= "Red wins! Click to play again." (ui/status-text s)))
+    (is (= (ui/initial-state) (ui/click s 350 640)))))
+
+(deftest last-piece-tie
+  (init-game!)
+  (let [s (-> (ui/initial-state)
+              (assoc :board (assoc tie-board 1 nil))
+              (ui/click 150 10)
+              settle)]
+    (is (= :tie (:winner s)))
+    (is (nil? (:win-squares s)))
+    (is (= "It's a tie! Click to play again." (ui/status-text s)))))
+
+(deftest status
+  (is (= "Your turn: click a column" (ui/status-text (ui/initial-state))))
+  (is (= "Thinking…" (ui/status-text (ui/click (ui/initial-state) 350 10))))
+  (is (= "Cyan wins! Click to play again." (ui/status-text (assoc (ui/initial-state) :winner :o)))))
