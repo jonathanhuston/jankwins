@@ -21,6 +21,7 @@ Written against jank 0.1-alpha. The Makefile expects Homebrew under `/opt/homebr
 
     make run      # run from source (slow to start, handy while changing things)
     make build    # compile target/jankwins, a native executable
+    make app      # wrap it as target/jankwins.app, to double-click on this Mac
     make test     # tests for the rules and the game state
     make smoke    # open the real window, feed it a click, check the computer replies
     make shot     # render sample positions to target/shot-*.png without a window
@@ -39,6 +40,7 @@ winning four are ringed; click anywhere to play again. Escape or closing the win
     src/jankwins/main.jank   the SDL window and event loop
     test/                    clojure.test tests for game and ui
     dev/                     the smoke and snapshot tools
+    packaging/Info.plist     what `make app` puts in the bundle
 
 `game` and `ui` are plain jank with no C calls. `draw` and `main` call cairo and SDL3
 directly through jank's C++ interop, with no wrapper library.
