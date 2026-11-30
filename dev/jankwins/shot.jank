@@ -1,0 +1,40 @@
+(ns jankwins.shot
+  "Renders sample states to PNG files in target/, to check the drawing
+  without opening a window. Run with: make shot"
+  (:require [jankwins.game :as game]
+            [jankwins.ui :as ui]
+            [jankwins.draw :as draw])
+  (:include "cairo/cairo.h"))
+
+(defn played
+  "The state after dropping pieces in the given columns, players alternating."
+  [columns]
+  (let [board (first (reduce (fn [[board player] col]
+                               [(game/drop-piece board col player) (game/next-player player)])
+                             [game/init-board :x]
+                             columns))]
+    (assoc (ui/initial-state) :board board)))
+
+(defn shoot! [path state]
+  (let [surface (cpp/cairo_image_surface_create cpp/CAIRO_FORMAT_ARGB32 (* 2 ui/WIN-W) (* 2 ui/WIN-H))
+        cr (cpp/cairo_create surface)]
+    (cpp/cairo_scale cr 2.0 2.0)
+    (draw/draw! (cpp/box cr) state)
+    (cpp/cairo_surface_write_to_png surface path)
+    (cpp/cairo_destroy cr)
+    (cpp/cairo_surface_destroy surface)
+    (println "wrote" path)))
+
+(defn -main [& args]
+  (game/init-four-in-a-row!)
+  (shoot! "target/shot-play.png"
+          (assoc (played [3 3 4 2 4 4]) :hover 2))
+  (shoot! "target/shot-fall.png"
+          (assoc (played [3 3 4 2 4])
+                 :player :o
+                 :falling {:col 5 :row 5 :player :o :y 195.0 :vy 900.0}))
+  (shoot! "target/shot-win.png"
+          (let [state (played [0 0 1 1 2 2 3])]
+            (assoc state
+                   :winner :x
+                   :win-squares (game/winning-squares (:board state) :x)))))

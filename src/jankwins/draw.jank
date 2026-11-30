@@ -1,0 +1,115 @@
+(ns jankwins.draw
+  "Paints a game state with cairo. Coordinates are points in a
+  ui/WIN-W x ui/WIN-H space; the caller scales the context for the display."
+  (:require [jankwins.ui :as ui])
+  (:include "cairo/cairo.h"))
+
+;; Look
+(def BACKGROUND [0.05 0.05 0.08])
+(def BOARD-FACE [0.12 0.39 0.71])
+(def HOLE-RIM [0.08 0.28 0.55])
+(def PIECE {:x [0.86 0.20 0.20]
+            :o [0.20 0.78 0.86]})
+(def RADIUS 40.0)
+(def GHOST-ALPHA 0.35)
+(def RING-WIDTH 5.0)
+(def FONT "Helvetica Neue")
+(def FONT-SIZE 26.0)
+(def TEXT-X 20.0)
+(def TEXT-BASELINE 645.0)
+
+(def TAU 6.283185307179586)
+
+(defn- col-x [col]
+  (+ (* col ui/CELL) (/ ui/CELL 2.0)))
+
+(defn- row-y [row]
+  (* 1.0 (ui/row-y row)))
+
+(defn- lighten [channel]
+  (+ channel (* 0.3 (- 1.0 channel))))
+
+(defn- disc!
+  "A shaded disc centred on x, y."
+  [cr* x y [r g b] alpha]
+  (let [cr (cpp/unbox (:* cairo_t) cr*)
+        shade (cpp/cairo_pattern_create_radial (- x 14.0) (- y 14.0) 4.0 x y RADIUS)]
+    (cpp/cairo_pattern_add_color_stop_rgba shade 0.0 (lighten r) (lighten g) (lighten b) alpha)
+    (cpp/cairo_pattern_add_color_stop_rgba shade 1.0 r g b alpha)
+    (cpp/cairo_arc cr x y RADIUS 0.0 TAU)
+    (cpp/cairo_set_source cr shade)
+    (cpp/cairo_fill cr)
+    (cpp/cairo_pattern_destroy shade)))
+
+(defn- pieces!
+  "Everything that sits behind the board face."
+  [cr* {:keys [board hover falling human]}]
+  (doseq [row (range ui/ROWS)
+          col (range ui/COLS)]
+    (when-let [player (nth board (+ col (* row ui/COLS)))]
+      (disc! cr* (col-x col) (row-y row) (PIECE player) 1.0)))
+  (when-let [row (and hover (ui/landing-row board hover))]
+    (disc! cr* (col-x hover) (row-y row) (PIECE human) GHOST-ALPHA))
+  (when falling
+    (disc! cr* (col-x (:col falling)) (* 1.0 (:y falling)) (PIECE (:player falling)) 1.0)))
+
+(defn- board-face!
+  "The blue front of the board, with a hole over every square."
+  [cr*]
+  (let [cr (cpp/unbox (:* cairo_t) cr*)
+        [r g b] BOARD-FACE
+        [rim-r rim-g rim-b] HOLE-RIM]
+    (cpp/cairo_rectangle cr 0.0 0.0 (* 1.0 ui/BOARD-W) (* 1.0 ui/BOARD-H))
+    (doseq [row (range ui/ROWS)
+            col (range ui/COLS)]
+      (cpp/cairo_new_sub_path cr)
+      (cpp/cairo_arc cr (col-x col) (row-y row) RADIUS 0.0 TAU))
+    (cpp/cairo_set_fill_rule cr cpp/CAIRO_FILL_RULE_EVEN_ODD)
+    (cpp/cairo_set_source_rgb cr r g b)
+    (cpp/cairo_fill cr)
+    (cpp/cairo_set_fill_rule cr cpp/CAIRO_FILL_RULE_WINDING)
+    (cpp/cairo_set_source_rgb cr rim-r rim-g rim-b)
+    (cpp/cairo_set_line_width cr 3.0)
+    (doseq [row (range ui/ROWS)
+            col (range ui/COLS)]
+      (cpp/cairo_new_sub_path cr)
+      (cpp/cairo_arc cr (col-x col) (row-y row) (+ RADIUS 1.5) 0.0 TAU))
+    (cpp/cairo_stroke cr)))
+
+(defn- win-rings! [cr* win-squares]
+  (let [cr (cpp/unbox (:* cairo_t) cr*)]
+    (cpp/cairo_set_source_rgb cr 1.0 1.0 1.0)
+    (cpp/cairo_set_line_width cr RING-WIDTH)
+    (doseq [square win-squares]
+      (cpp/cairo_new_sub_path cr)
+      (cpp/cairo_arc cr
+                     (col-x (mod square ui/COLS))
+                     (row-y (quot square ui/COLS))
+                     (- RADIUS (/ RING-WIDTH 2.0))
+                     0.0 TAU))
+    (cpp/cairo_stroke cr)))
+
+(defn- status! [cr* text]
+  (let [cr (cpp/unbox (:* cairo_t) cr*)]
+    (cpp/cairo_rectangle cr 0.0 (* 1.0 ui/BOARD-H) (* 1.0 ui/WIN-W) (* 1.0 ui/STATUS-H))
+    (cpp/cairo_set_source_rgb cr 0.0 0.0 0.0)
+    (cpp/cairo_fill cr)
+    (cpp/cairo_select_font_face cr FONT cpp/CAIRO_FONT_SLANT_NORMAL cpp/CAIRO_FONT_WEIGHT_BOLD)
+    (cpp/cairo_set_font_size cr FONT-SIZE)
+    (cpp/cairo_set_source_rgb cr 1.0 1.0 1.0)
+    (cpp/cairo_move_to cr TEXT-X TEXT-BASELINE)
+    (cpp/cairo_show_text cr text)))
+
+(defn draw!
+  "Paint the whole frame for state onto the boxed cairo_t* cr*."
+  [cr* state]
+  (let [cr (cpp/unbox (:* cairo_t) cr*)
+        [r g b] BACKGROUND]
+    (cpp/cairo_set_source_rgb cr r g b)
+    (cpp/cairo_paint cr))
+  (pieces! cr* state)
+  (board-face! cr*)
+  (when (:win-squares state)
+    (win-rings! cr* (:win-squares state)))
+  (status! cr* (ui/status-text state))
+  nil)
