@@ -1,0 +1,19 @@
+(ns jankwins.test-helpers
+  (:require [jankwins.game :as game]))
+
+(defn board-with
+  "A board with :x and :o pieces on the given indices (0 top-left, 41 bottom-right)."
+  [{:keys [x o]}]
+  (as-> game/init-board b
+    (reduce #(assoc %1 %2 :x) b x)
+    (reduce #(assoc %1 %2 :o) b o)))
+
+(def tie-board
+  "A full board with no four in a row: even columns are x x x o o o from the
+  bottom up, odd columns the reverse."
+  (vec (for [row (range 6) col (range 7)]
+         (if (= (even? col) (>= row 3)) :x :o))))
+
+(defn init-game! []
+  (game/reset-game!)
+  (game/init-four-in-a-row!))

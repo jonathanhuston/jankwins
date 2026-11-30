@@ -1,0 +1,37 @@
+(ns jankwins.game-test
+  (:require [clojure.test :refer [deftest is]]
+            [jankwins.game :as game]
+            [jankwins.test-helpers :refer [board-with tie-board init-game!]]))
+
+(deftest fours-table
+  (init-game!)
+  (is (= 69 (count @game/four-in-a-row))))
+
+(deftest drop-lands-low
+  (is (= :x (nth (game/drop-piece game/init-board 3 :x) 38)))
+  (is (= :o (nth (-> game/init-board (game/drop-piece 3 :x) (game/drop-piece 3 :o)) 31))))
+
+(deftest full-column
+  (is (= [0 1 2 4 5 6]
+         (vec (game/free-columns (board-with {:x [3 17 31] :o [10 24 38]}))))))
+
+(deftest wins
+  (init-game!)
+  (is (= :x (game/game-over? (board-with {:x [35 36 37 38]}))) "horizontal")
+  (is (= :o (game/game-over? (board-with {:o [14 21 28 35]}))) "vertical")
+  (is (= :x (game/game-over? (board-with {:x [14 22 30 38]}))) "diagonal down-right")
+  (is (= :x (game/game-over? (board-with {:x [17 23 29 35]}))) "diagonal down-left")
+  (is (false? (game/game-over? game/init-board))))
+
+(deftest tie
+  (init-game!)
+  (is (= :tie (game/game-over? tie-board))))
+
+(deftest winning-squares-test
+  (init-game!)
+  (is (= #{35 36 37 38} (game/winning-squares (board-with {:x [35 36 37 38]}) :x)))
+  (is (nil? (game/winning-squares (board-with {:x [35 36 37]}) :x))))
+
+(deftest computer-blocks
+  (init-game!)
+  (is (= 3 (game/best-move (board-with {:x [35 36 37] :o [41 34]}) :o))))
