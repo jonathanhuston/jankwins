@@ -1,0 +1,54 @@
+(ns jankwins.smoke
+  "Drives the real window with synthetic SDL events and checks what came out
+  the other end. Run with: make smoke"
+  (:require [jankwins.game :as game]
+            [jankwins.main :as main])
+  (:include "SDL3/SDL.h"))
+
+(cpp/raw "constexpr SDL_Keycode jw_smoke_escape{ SDLK_ESCAPE };")
+
+(defn push-click! [x y]
+  (let [event (cpp/SDL_Event.)]
+    (cpp/= (cpp/.-type event) cpp/SDL_EVENT_MOUSE_BUTTON_DOWN)
+    (cpp/= (cpp/.-x (cpp/.-button event)) (cpp/float x))
+    (cpp/= (cpp/.-y (cpp/.-button event)) (cpp/float y))
+    (cpp/SDL_PushEvent (cpp/& event))
+    nil))
+
+(defn push-escape! []
+  (let [event (cpp/SDL_Event.)]
+    (cpp/= (cpp/.-type event) cpp/SDL_EVENT_KEY_DOWN)
+    (cpp/= (cpp/.-key (cpp/.-key event)) cpp/jw_smoke_escape)
+    (cpp/SDL_PushEvent (cpp/& event))
+    nil))
+
+(defn pieces [state]
+  (count (remove nil? (:board state))))
+
+(defn check! [what ok?]
+  (println (if ok? "ok  " "FAIL") what)
+  ok?)
+
+(defn -main [& args]
+  (game/init-four-in-a-row!)
+  (let [idle (main/run {:max-frames 60})
+        played (main/run {:max-frames 3000
+                          :on-start #(push-click! 350.0 10.0)
+                          :snapshot "target/smoke.bmp"
+                          :stop? #(and (= 2 (pieces %)) (nil? (:falling %)))})
+        escaped (main/run {:max-frames 3000
+                           :on-start push-escape!})
+        results [(check! "idle window runs its 60 frames with an empty board"
+                         (and (= 60 (:frames idle)) (= 0 (pieces (:state idle)))))
+                 (check! "a click in column 3 lands on square 38"
+                         (= :x (nth (:board (:state played)) 38)))
+                 (check! "the computer replies and hands the turn back"
+                         (and (= 2 (pieces (:state played)))
+                              (= :x (:player (:state played)))
+                              (< (:frames played) 3000)))
+                 (check! "Escape closes the window at once"
+                         (< (:frames escaped) 10))]]
+    (println "pixel size" (:pixel-size idle))
+    (if (every? true? results)
+      (println "smoke ok")
+      (cpp/exit 1))))

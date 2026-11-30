@@ -1,0 +1,126 @@
+(ns jankwins.main
+  "The window: feeds mouse events and time into jankwins.ui and shows what
+  jankwins.draw paints."
+  (:require [jankwins.game :as game]
+            [jankwins.ui :as ui]
+            [jankwins.draw :as draw])
+  (:include "SDL3/SDL.h" "cairo/cairo.h"))
+
+;; C macros are invisible to jank, so each one gets a named constant.
+(cpp/raw "constexpr SDL_InitFlags jw_init_video{ SDL_INIT_VIDEO };
+constexpr SDL_WindowFlags jw_high_pixel_density{ SDL_WINDOW_HIGH_PIXEL_DENSITY };
+constexpr SDL_Keycode jw_key_escape{ SDLK_ESCAPE };")
+
+(defn- now-ms []
+  (cpp/SDL_GetTicks))
+
+(defn- fail! [what]
+  (throw (ex-info (str what " failed: " (cpp/SDL_GetError)) {})))
+
+(defn run
+  "Open the window and play until it is closed. Returns {:state :frames
+  :pixel-size}. opts, all optional and meant for checks rather than play:
+    :max-frames  stop after this many frames
+    :on-start    called with no arguments once SDL is up
+    :stop?       called with the state each frame; stop when it returns true
+    :snapshot    path of a BMP file to save the final frame to, as rendered"
+  [opts]
+  (when-not (cpp/SDL_Init cpp/jw_init_video)
+    (fail! "SDL_Init"))
+  (let [window (cpp/SDL_CreateWindow "jankwins" ui/WIN-W ui/WIN-H cpp/jw_high_pixel_density)
+        _ (when (cpp/== window cpp/nullptr) (fail! "SDL_CreateWindow"))
+        renderer (cpp/SDL_CreateRenderer window cpp/nullptr)
+        _ (when (cpp/== renderer cpp/nullptr) (fail! "SDL_CreateRenderer"))
+        vsync? (if (cpp/SDL_SetRenderVSync renderer 1) true false)
+        ;; On a Retina display the window has twice as many pixels as points.
+        pixel-w (cpp/int 0)
+        pixel-h (cpp/int 0)
+        _ (cpp/SDL_GetWindowSizeInPixels window (cpp/& pixel-w) (cpp/& pixel-h))
+        surface (cpp/cairo_image_surface_create cpp/CAIRO_FORMAT_ARGB32 pixel-w pixel-h)
+        cr (cpp/cairo_create surface)
+        texture (cpp/SDL_CreateTexture renderer
+                                       cpp/SDL_PIXELFORMAT_ARGB8888
+                                       cpp/SDL_TEXTUREACCESS_STREAMING
+                                       pixel-w pixel-h)
+        event (cpp/SDL_Event.)
+        max-frames (:max-frames opts)
+        stop? (:stop? opts)]
+    (cpp/cairo_scale cr (/ pixel-w (* 1.0 ui/WIN-W)) (/ pixel-h (* 1.0 ui/WIN-H)))
+    (when (:on-start opts)
+      ((:on-start opts)))
+    (let [result
+          (loop [state (ui/initial-state)
+                 drawn nil
+                 last-ms (now-ms)
+                 frames 0]
+            (let [[state quit?]
+                  (loop [s state
+                         quit? false]
+                    (if (cpp/SDL_PollEvent (cpp/& event))
+                      (let [type (cpp/.-type event)]
+                        (cond
+                          (cpp/== type cpp/SDL_EVENT_QUIT)
+                          (recur s true)
+
+                          (cpp/== type cpp/SDL_EVENT_KEY_DOWN)
+                          (recur s (if (cpp/== (cpp/.-key (cpp/.-key event)) cpp/jw_key_escape)
+                                     true
+                                     quit?))
+
+                          (cpp/== type cpp/SDL_EVENT_MOUSE_MOTION)
+                          (recur (ui/hover s
+                                           (cpp/.-x (cpp/.-motion event))
+                                           (cpp/.-y (cpp/.-motion event)))
+                                 quit?)
+
+                          (cpp/== type cpp/SDL_EVENT_MOUSE_BUTTON_DOWN)
+                          (recur (ui/click s
+                                           (cpp/.-x (cpp/.-button event))
+                                           (cpp/.-y (cpp/.-button event)))
+                                 quit?)
+
+                          (cpp/== type cpp/SDL_EVENT_WINDOW_MOUSE_LEAVE)
+                          (recur (ui/hover s -1 -1) quit?)
+
+                          :else
+                          (recur s quit?)))
+                      [s quit?]))
+                  now (now-ms)
+                  state (ui/tick state (/ (- now last-ms) 1000.0))
+                  frames (inc frames)]
+              (when (not= state drawn)
+                (draw/draw! (cpp/box cr) state)
+                (cpp/cairo_surface_flush surface)
+                (cpp/SDL_UpdateTexture texture
+                                       cpp/nullptr
+                                       (cpp/cairo_image_surface_get_data surface)
+                                       (cpp/cairo_image_surface_get_stride surface)))
+              (cpp/SDL_RenderClear renderer)
+              (cpp/SDL_RenderTexture renderer texture cpp/nullptr cpp/nullptr)
+              (cpp/SDL_RenderPresent renderer)
+              (when-not vsync?
+                (cpp/SDL_Delay 16))
+              (if (or quit?
+                      (and max-frames (>= frames max-frames))
+                      (and stop? (stop? state)))
+                {:state state
+                 :frames frames
+                 :pixel-size [(+ 0 pixel-w) (+ 0 pixel-h)]}
+                (recur state state now frames))))]
+      (when (:snapshot opts)
+        (cpp/SDL_RenderClear renderer)
+        (cpp/SDL_RenderTexture renderer texture cpp/nullptr cpp/nullptr)
+        (let [pixels (cpp/SDL_RenderReadPixels renderer cpp/nullptr)]
+          (cpp/SDL_SaveBMP pixels (:snapshot opts))
+          (cpp/SDL_DestroySurface pixels)))
+      (cpp/SDL_DestroyTexture texture)
+      (cpp/cairo_destroy cr)
+      (cpp/cairo_surface_destroy surface)
+      (cpp/SDL_DestroyRenderer renderer)
+      (cpp/SDL_DestroyWindow window)
+      (cpp/SDL_Quit)
+      result)))
+
+(defn -main [& args]
+  (game/init-four-in-a-row!)
+  (run {}))

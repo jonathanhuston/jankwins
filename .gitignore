@@ -4,3 +4,5 @@
 .lsp/
 .jank-repl-history
 *.png
+!/docs/screenshot.png
+*.bmp
